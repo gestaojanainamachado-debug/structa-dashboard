@@ -5595,7 +5595,7 @@ function addConta(){
   if(!nome){alert('Informe um nome pra essa conta/cartão.');return;}
   S.contas.push({id:'conta_'+Date.now(),nome,tipo});
   document.getElementById('conta-nome').value='';
-  renderContasList();buildContaSelects();save();
+  renderContasList();buildContaSelects();renderTxList();save();
 }
 function delConta(id){
   if(!confirm('Remover esta conta/cartão? Os lançamentos já marcados com ela ficam sem conta de origem.'))return;
@@ -5912,14 +5912,31 @@ function buildTxCatFilter(){
   html+=og('⚪ Neutro',[...(S.cats.neutro||[])].sort((a,b)=>a.lbl.localeCompare(b.lbl)));
   sel.innerHTML=html;
 }
-// Monta o filtro de "forma de pagamento" a partir das formas já usadas nos
-// lançamentos (conta/cartão/pix/etc., o mesmo rótulo mostrado na coluna da tabela).
+// Monta o filtro de "forma de pagamento" a partir das MESMAS formas
+// cadastradas em Contas & Cartões (S.contas/S.cartoes) + as genéricas fixas —
+// a mesma lista do campo de lançamento manual (pgtoSelectHtml) e do modal
+// "Contas & Cartões". Antes esse filtro listava os rótulos que já apareceram
+// em QUALQUER lançamento já feito (inclusive de contas renomeadas/excluídas
+// ou texto livre antigo), o que fazia aparecer muito mais opções — e
+// diferentes — do que o que estava de fato cadastrado, e podia divergir
+// entre o que a Janaína via e o que a cliente via (dependia do histórico de
+// cada uma). Como S.contas/S.cartoes já são sincronizados pelo Supabase
+// (mesmo S usado em qualquer aparelho), usar só essa lista garante que todo
+// mundo — consultor e cliente, celular ou computador — vê exatamente as
+// mesmas opções.
 function buildTxPgtoFilter(){
   const sel=document.getElementById('tx-filter-pgto');if(!sel)return;
   const cur=sel.value;
-  const lbls=[...new Set((S.transactions||[]).map(tx=>getPgtoLbl(tx)).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
-  sel.innerHTML='<option value="">Todas as formas de pgto</option>'
-    +lbls.map(l=>`<option value="${esc(l)}"${l===cur?' selected':''}>${esc(l)}</option>`).join('');
+  let html='<option value="">Todas as formas de pgto</option>';
+  html+='<optgroup label="Formas de Pagamento">'
+    +Object.entries(PGTO_LBLS).filter(([k])=>k!=='debito').map(([,l])=>`<option value="${esc(l)}">${esc(l)}</option>`).join('')
+    +'</optgroup>';
+  if(S.cartoes.length)html+='<optgroup label="Cartões de Crédito (fatura)">'
+    +S.cartoes.map(c=>`<option value="${esc(c.nome)}">💳 ${esc(c.nome)}</option>`).join('')+'</optgroup>';
+  if((S.contas||[]).length)html+='<optgroup label="Contas/Cartões Cadastrados">'
+    +S.contas.map(c=>{const lbl=getContaLbl(c.id);return`<option value="${esc(lbl)}">${esc(lbl)}</option>`;}).join('')+'</optgroup>';
+  sel.innerHTML=html;
+  if(cur)sel.value=cur;
 }
 
 // Filtro+ordenação compartilhado entre a tabela de Lançamentos e a exportação
