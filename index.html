@@ -12551,7 +12551,9 @@ function parseCefApp(lines){
 function parseNubankExtrato(lines){
   const txns=[];
   const MO={jan:1,fev:2,mar:3,abr:4,mai:5,jun:6,jul:7,ago:8,set:9,out:10,nov:11,dez:12};
-  const dayRe=/^(\d{1,2})\s+([A-Za-zç]{3})\s+(\d{4})\s+Total de (entradas|sa[íi]das)/i;
+  // Esse extrato às vezes não grava espaço nenhum entre dia/mês/ano
+  // ("06NOV2026"), por isso \s* (não \s+) nesses dois pontos.
+  const dayRe=/^(\d{1,2})\s*([A-Za-zç]{3})\s*(\d{4})\s+Total de (entradas|sa[íi]das)/i;
   const totRe=/^Total de (entradas|sa[íi]das)/i;
   const valEndRe=/^(.+?)\s(\d{1,3}(?:\.\d{3})*,\d{2})$/;
   const skipRe=/^(saldo|rendimento|r\$|movimenta|tem alguma|caso a solu|dispon[íi]veis|extrato gerado|cnpj|o saldo|n[ãa]o nos|asseguramos|nu financeira|nu pagamentos|e investimento|\d{1,2} de [a-zç]+ de \d{4})/i;
