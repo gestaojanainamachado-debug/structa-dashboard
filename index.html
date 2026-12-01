@@ -1721,6 +1721,7 @@ td.td-act{display:flex;gap:3px;align-items:center;justify-content:flex-end}
       <span class="tx-month-label" id="tx-month-label">—</span>
       <button onclick="txNextMonth()">→</button>
     </div>
+    <button class="btn btn-o btn-sm" id="tx-year-toggle" onclick="toggleTxYearView()" title="Mostra os lançamentos do ano inteiro, pra classificar tudo de uma vez em vez de mês a mês">📅 Ver ano inteiro</button>
     <span class="tx-month-info" id="tx-month-info"></span>
     <div class="sp"></div>
     <button class="btn btn-p btn-sm tx-btn-import" onclick="openConvOverlay()"><span class="tx-btn-ico">📄</span><span class="tx-btn-lbl"> Importar Extrato</span></button>
@@ -1800,8 +1801,8 @@ td.td-act{display:flex;gap:3px;align-items:center;justify-content:flex-end}
   <!-- Tabela de lançamentos do mês -->
   <div class="card">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px;flex-wrap:wrap">
-      <div class="ctitle" style="margin:0">Lançamentos do mês (<span id="tx-count">0</span>)</div>
-      <button class="btn btn-o btn-sm" onclick="clearTxMonth()">Limpar mês</button>
+      <div class="ctitle" style="margin:0"><span id="tx-list-title">Lançamentos do mês</span> (<span id="tx-count">0</span>)</div>
+      <button class="btn btn-o btn-sm" id="tx-clear-btn" onclick="clearTxMonth()">Limpar mês</button>
     </div>
     <!-- Barra de ações em lote (aparece ao selecionar transações) -->
     <div id="tx-bulk-bar" style="display:none;background:var(--s2);border:1px solid var(--border);border-radius:8px;padding:10px 14px;margin-bottom:10px;align-items:center;gap:10px;flex-wrap:wrap">
@@ -5844,8 +5845,31 @@ function saveTxEdit(){
 }
 
 // ── RENDER TX LIST ────────────────────────────────────────────────────────────
-function txPrevMonth(){if(txViewMonth===0){txViewMonth=11;txViewYear--;}else txViewMonth--;orcViewYear=txViewYear;orcViewMonth=txViewMonth;renderTxList();renderOrcMonth();}
-function txNextMonth(){if(txViewMonth===11){txViewMonth=0;txViewYear++;}else txViewMonth++;orcViewYear=txViewYear;orcViewMonth=txViewMonth;renderTxList();renderOrcMonth();}
+// Visão "ano inteiro": mostra os lançamentos do ano todo de uma vez (em vez
+// de mês a mês), pra dar pra classificar tudo de uma só vez — ex: importou
+// o ano inteiro de uma fatura antiga e quer revisar a categoria de cada um
+// sem ficar trocando de mês repetidamente.
+let txViewAllYear=false;
+function toggleTxYearView(){
+  txViewAllYear=!txViewAllYear;
+  const btn=document.getElementById('tx-year-toggle');
+  if(btn){
+    btn.textContent=txViewAllYear?'📅 Voltar pro mês':'📅 Ver ano inteiro';
+    btn.classList.toggle('btn-p',txViewAllYear);
+    btn.classList.toggle('btn-o',!txViewAllYear);
+  }
+  renderTxList();
+}
+function txPrevMonth(){
+  if(txViewAllYear){txViewYear--;renderTxList();return;}
+  if(txViewMonth===0){txViewMonth=11;txViewYear--;}else txViewMonth--;
+  orcViewYear=txViewYear;orcViewMonth=txViewMonth;renderTxList();renderOrcMonth();
+}
+function txNextMonth(){
+  if(txViewAllYear){txViewYear++;renderTxList();return;}
+  if(txViewMonth===11){txViewMonth=0;txViewYear++;}else txViewMonth++;
+  orcViewYear=txViewYear;orcViewMonth=txViewMonth;renderTxList();renderOrcMonth();
+}
 function toggleTxForm(){
   const f=document.getElementById('tx-manual-form');const btn=document.getElementById('tx-form-toggle');
   const open=f.style.display==='none';f.style.display=open?'':'none';btn.textContent=open?'✕ Fechar':'＋ Manual';
@@ -5854,12 +5878,13 @@ function toggleTxForm(){
   if(open)buildPgtoSelect();
 }
 function clearTxMonth(){
-  const lbl=new Date(txViewYear,txViewMonth).toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+  const lbl=txViewAllYear?'o ano de '+txViewYear:new Date(txViewYear,txViewMonth).toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
   // Mesma regra de getFilteredTx(): data efetiva = dataPgto (vencimento da fatura) ou date
   const inMonth=tx=>{
     const effDate=tx.dataPgto||tx.date;
     if(!effDate)return false;
     const d=new Date(effDate+'T00:00:00');
+    if(txViewAllYear)return d.getFullYear()===txViewYear;
     return d.getFullYear()===txViewYear&&d.getMonth()===txViewMonth;
   };
   const qtd=(S.transactions||[]).filter(inMonth).length;
@@ -5951,11 +5976,13 @@ function getFilteredTx(){
   const fGrp=document.getElementById('tx-filter-grp')?.value||'';
   const fPgto=document.getElementById('tx-filter-pgto')?.value||'';
 
-  // Filter transactions for this month — use dataPgto (fatura due date) if set, else date
+  // Filter transactions for this month (ou o ano inteiro, se txViewAllYear) —
+  // use dataPgto (fatura due date) if set, else date
   let filtered=(S.transactions||[]).filter(tx=>{
     const effDate=tx.dataPgto||tx.date;
     if(!effDate)return false;
     const d=new Date(effDate+'T00:00:00');
+    if(txViewAllYear)return d.getFullYear()===txViewYear;
     return d.getFullYear()===txViewYear&&d.getMonth()===txViewMonth;
   });
 
@@ -6006,7 +6033,7 @@ function exportTxExcel(){
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'Lançamentos');
   const clientName=(S.name||'cliente').replace(/[^a-z0-9]+/gi,'_');
-  XLSX.writeFile(wb,`lancamentos_${clientName}_${MESES_PT[txViewMonth].toLowerCase()}_${txViewYear}.xlsx`);
+  XLSX.writeFile(wb,txViewAllYear?`lancamentos_${clientName}_${txViewYear}.xlsx`:`lancamentos_${clientName}_${MESES_PT[txViewMonth].toLowerCase()}_${txViewYear}.xlsx`);
 }
 // Exporta dados locais do localStorage — usada ANTES do login, quando S ainda não está carregado.
 // Fallback para JSON se XLSX não estiver disponível.
@@ -6132,10 +6159,13 @@ function autoGenerateFixedTx(y,m){
   if(changed)save();
 }
 function renderTxList(){
-  autoGenerateFixedTx(txViewYear,txViewMonth);
-  // Update month label
-  const monthLabel=new Date(txViewYear,txViewMonth).toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+  if(txViewAllYear){for(let m=0;m<12;m++)autoGenerateFixedTx(txViewYear,m);}
+  else autoGenerateFixedTx(txViewYear,txViewMonth);
+  // Update month/year label
+  const monthLabel=txViewAllYear?String(txViewYear):new Date(txViewYear,txViewMonth).toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
   const mlEl=document.getElementById('tx-month-label');if(mlEl)mlEl.textContent=monthLabel;
+  const titleEl=document.getElementById('tx-list-title');if(titleEl)titleEl.textContent=txViewAllYear?'Lançamentos do ano':'Lançamentos do mês';
+  const clearBtn=document.getElementById('tx-clear-btn');if(clearBtn)clearBtn.textContent=txViewAllYear?'Limpar ano':'Limpar mês';
 
   const filtered=getFilteredTx();
 
@@ -6223,13 +6253,27 @@ function renderTxList(){
   txUpdatePlanComparison(totRec,totDep,totInv,saldo);
   renderDonutByGroup('txCatChart','tx-chart-empty',Object.entries(byCat).sort((a,b)=>b[1]-a[1]));
 }
-// Compara Realizado (do mês em exibição na aba Lançamentos) x Planejado no Orçamento para o mesmo mês
+// Compara Realizado (do mês/ano em exibição na aba Lançamentos) x Planejado
+// no Orçamento pro mesmo período — na visão de ano inteiro, soma o orçado
+// dos 12 meses.
 function txUpdatePlanComparison(totRec,totDep,totInv,saldo){
-  const tCo=sumOrc(S.cats.ct||[],txViewYear,txViewMonth);
-  const tFo=sumOrc(S.cats.fixas||[],txViewYear,txViewMonth);
-  const tVo=sumOrc(S.cats.var||[],txViewYear,txViewMonth);
-  const tIo=sumOrc(S.cats.inv||[],txViewYear,txViewMonth);
-  const orcRenda=getOrcRendaOrc(txViewYear,txViewMonth);
+  let tCo,tFo,tVo,tIo,orcRenda;
+  if(txViewAllYear){
+    tCo=tFo=tVo=tIo=orcRenda=0;
+    for(let m=0;m<12;m++){
+      tCo+=sumOrc(S.cats.ct||[],txViewYear,m);
+      tFo+=sumOrc(S.cats.fixas||[],txViewYear,m);
+      tVo+=sumOrc(S.cats.var||[],txViewYear,m);
+      tIo+=sumOrc(S.cats.inv||[],txViewYear,m);
+      orcRenda+=getOrcRendaOrc(txViewYear,m);
+    }
+  } else {
+    tCo=sumOrc(S.cats.ct||[],txViewYear,txViewMonth);
+    tFo=sumOrc(S.cats.fixas||[],txViewYear,txViewMonth);
+    tVo=sumOrc(S.cats.var||[],txViewYear,txViewMonth);
+    tIo=sumOrc(S.cats.inv||[],txViewYear,txViewMonth);
+    orcRenda=getOrcRendaOrc(txViewYear,txViewMonth);
+  }
   const orcDep=tCo+tFo+tVo;
   const orcSaldo=orcRenda-orcDep-tIo;
 
@@ -12528,7 +12572,9 @@ function parseCefApp(lines){
 function parseNubankExtrato(lines){
   const txns=[];
   const MO={jan:1,fev:2,mar:3,abr:4,mai:5,jun:6,jul:7,ago:8,set:9,out:10,nov:11,dez:12};
-  const dayRe=/^(\d{1,2})\s+([A-Za-zç]{3})\s+(\d{4})\s+Total de (entradas|sa[íi]das)/i;
+  // Esse extrato às vezes não grava espaço nenhum entre dia/mês/ano
+  // ("06NOV2026"), por isso \s* (não \s+) nesses dois pontos.
+  const dayRe=/^(\d{1,2})\s*([A-Za-zç]{3})\s*(\d{4})\s+Total de (entradas|sa[íi]das)/i;
   const totRe=/^Total de (entradas|sa[íi]das)/i;
   const valEndRe=/^(.+?)\s(\d{1,3}(?:\.\d{3})*,\d{2})$/;
   const skipRe=/^(saldo|rendimento|r\$|movimenta|tem alguma|caso a solu|dispon[íi]veis|extrato gerado|cnpj|o saldo|n[ãa]o nos|asseguramos|nu financeira|nu pagamentos|e investimento|\d{1,2} de [a-zç]+ de \d{4})/i;
