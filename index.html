@@ -1284,6 +1284,7 @@ td.td-act{display:flex;gap:3px;align-items:center;justify-content:flex-end}
   <div class="cs-title">Selecione o cliente</div>
   <div class="cs-sub">Cada cliente tem seus dados isolados e um link próprio.</div>
   <button id="cs-logout-btn" style="display:none;background:transparent;border:1px solid rgba(56,28,23,.25);color:#381c17;font-family:inherit;font-size:11px;padding:4px 14px;border-radius:6px;cursor:pointer;margin-bottom:8px;opacity:.65" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.65" onclick="sbLogout()">Sair da conta</button>
+  <input type="text" id="cs-search" placeholder="🔍 Buscar cliente…" oninput="csRenderFilteredList()" style="width:100%;max-width:480px;box-sizing:border-box;border:1px solid var(--border);border-radius:8px;padding:9px 12px;font-size:13px;margin-bottom:12px;font-family:inherit;background:var(--bg)">
   <div id="cs-list" class="cs-list"></div>
   <div class="cs-new">
     <input type="text" id="cs-new-name" placeholder="Nome do novo cliente…" onkeydown="if(event.key==='Enter')csCreate()">
@@ -3276,6 +3277,8 @@ try {
   }
 } catch(e) { console.warn('Supabase init error:', e); }
 
+let _csClientsCache = null;  // lista de clientes já carregada/ordenada (renderClientScreen), reaproveitada pela busca
+let _csAdvisorNameById = {};
 let _sbUser = null;      // usuário logado
 let _sbRole = null;      // 'master' | 'advisor' (consultor) | 'client'
 let _sbSlug = null;      // slug do perfil do usuário logado (clientes)
@@ -8163,8 +8166,26 @@ async function renderClientScreen(){
   const sbNamesNorm=new Set(sbClients.map(c=>normName(c.name)).filter(Boolean));
   const localOnly=localClients.filter(c=>!sbSlugs.has(c.slug)&&!sbNamesNorm.has(normName(c.name)));
   const allClients=[...sbClients, ...localOnly];
+  // Ordena por nome (A-Z) — antes ficava na ordem que o Supabase devolvia
+  // (basicamente aleatória/por criação), dificultando achar um cliente
+  // específico numa lista grande.
+  allClients.sort((a,b)=>(a.name||a.slug).localeCompare(b.name||b.slug,'pt'));
+  _csClientsCache=allClients;
+  _csAdvisorNameById=advisorNameById;
+  csRenderFilteredList();
+}
+// Aplica a busca (#cs-search) sobre a lista já carregada/ordenada e desenha
+// os cards — separado de renderClientScreen() pra não precisar rebuscar no
+// Supabase a cada letra digitada na busca.
+function csRenderFilteredList(){
+  const el=document.getElementById('cs-list');if(!el)return;
+  const allClients=_csClientsCache||[];
+  const advisorNameById=_csAdvisorNameById||{};
   if(!allClients.length){el.innerHTML='<div class="cs-empty">Nenhum cliente cadastrado ainda.</div>';updateBackupStatus();return;}
-  el.innerHTML=allClients.map(c=>{
+  const q=(document.getElementById('cs-search')?.value||'').trim().toLowerCase();
+  const filtered=q?allClients.filter(c=>(c.name||c.slug||'').toLowerCase().includes(q)):allClients;
+  if(!filtered.length){el.innerHTML='<div class="cs-empty">Nenhum cliente encontrado para "'+esc(q)+'".</div>';updateBackupStatus();return;}
+  el.innerHTML=filtered.map(c=>{
     // advisor_id vem preenchido com o id do próprio master pra cliente que
     // ele mesmo cadastrou (não repassado a um consultor) — sem checar isso,
     // caía no fallback "—" porque advisorNameById só tem perfis role='advisor'.
@@ -8185,12 +8206,24 @@ async function renderClientScreen(){
     </div>`;}).join('');
   updateBackupStatus();
 }
+// Evita o problema de "cliente duplicado" (mesmo cliente com dois workspaces/
+// slugs diferentes) detectando ANTES de criar se já existe alguém com esse
+// nome na lista já carregada (local + Supabase, a mesma usada na tela de
+// seleção de cliente).
+function csFindDuplicateName(name){
+  const n=convNorm(name||'').replace(/\s+/g,' ').trim();
+  if(!n)return null;
+  const pool=(_csClientsCache&&_csClientsCache.length)?_csClientsCache:csAllClients();
+  return pool.find(c=>convNorm(c.name||c.slug||'').replace(/\s+/g,' ').trim()===n)||null;
+}
 function csCreate(){
   const inp=document.getElementById('cs-new-name');
   const name=inp.value.trim();
   if(!name)return;
   const slug=csSlug(name);
   if(!slug){alert('Nome inválido.');return;}
+  const dup=csFindDuplicateName(name);
+  if(dup&&!confirm(`Já existe um cliente chamado "${dup.name||dup.slug}" (link: ${dup.slug}).\n\nCriar outro workspace separado pra esse mesmo nome costuma causar o problema de "cliente duplicado". Se for o mesmo cliente, cancele e abra o já existente em vez de criar um novo.\n\nCriar mesmo assim?`))return;
   const key='structa_v4_'+slug;
   if(!localStorage.getItem(key)){
     const s=freshState();s.name=name;
@@ -8206,6 +8239,8 @@ async function sbCreateWorkspace(sendEmail){
   const msg=document.getElementById('inv-msg');
   if(!name||!slug){msg.style.color='#c0392b';msg.textContent='Preencha nome e ID do cliente.';return;}
   if(sendEmail&&!email){msg.style.color='#c0392b';msg.textContent='Informe o email para enviar o convite.';return;}
+  const dup=csFindDuplicateName(name);
+  if(dup&&dup.slug!==slug&&!confirm(`Já existe um cliente chamado "${dup.name||dup.slug}" (link: ${dup.slug}).\n\nCriar outro workspace separado pra esse mesmo nome costuma causar o problema de "cliente duplicado". Se for o mesmo cliente, cancele e abra/convide o já existente em vez de criar um novo.\n\nCriar mesmo assim?`))return;
   msg.style.color='#555';msg.textContent='Criando workspace...';
   // 1. Criar workspace local
   const key='structa_v4_'+slug;
@@ -8308,8 +8343,31 @@ async function forceSyncLocalToCloud(){
   renderAll();buildCatSelect();buildPgtoSelect();recalc();renderTxList();renderFluxoPgto();renderGoals();renderOrcMonth();renderSeguranca();renderDividas();renderInvestimentos();renderPatrimonio();renderContasBar();
   alert('✓ Dados sincronizados com a nuvem com sucesso!');
 }
+// Exclusão de cliente é permanente e sem backup/lixeira no banco — um clique
+// errado já apagou os lançamentos de uma cliente de verdade. Por isso, antes
+// de excluir alguém que tem dados reais, pede pra digitar o nome do cliente
+// (não só um "OK" de confirm()) — dificulta clicar sem querer.
 async function csDelete(slug){
-  if(!confirm('Excluir cliente "'+slug+'"? Dados serão apagados permanentemente.'))return;
+  let txCount=0,clientName=slug;
+  try{
+    const localRaw=localStorage.getItem('structa_v4_'+slug);
+    if(localRaw){const d=JSON.parse(localRaw);txCount=(d.transactions||[]).length;if(d.name)clientName=d.name;}
+  }catch(_){}
+  if(_sb && _sbUser && isConsultor()){
+    try{
+      const{data}=await _sb.from('client_data').select('data').eq('slug',slug).maybeSingle();
+      if(data&&data.data){
+        txCount=Math.max(txCount,(data.data.transactions||[]).length);
+        if(data.data.name)clientName=data.data.name;
+      }
+    }catch(_){}
+  }
+  if(txCount>0){
+    const typed=prompt(`"${clientName}" tem ${txCount} lançamento(s) salvos. Essa exclusão é PERMANENTE e não pode ser desfeita.\n\nPra confirmar, digite o nome do cliente exatamente como mostrado:\n${clientName}`);
+    if(typed!==clientName)return;
+  } else if(!confirm('Excluir cliente "'+clientName+'"? Dados serão apagados permanentemente.')){
+    return;
+  }
   localStorage.removeItem('structa_v4_'+slug);
   // Remove também do Supabase se consultor/master logado (RLS decide o que
   // cada um pode de fato apagar: consultor só os seus, master qualquer um)
