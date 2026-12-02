@@ -10985,7 +10985,14 @@ function detectBank(lines){
   // Nubank: precisa vir antes do Santander (txns Pix podem citar "BCO SANTANDER").
   // Fatura (cartão de crédito) e extrato (conta) citam ambos "nu pagamentos s.a" no
   // rodapé — só dá pra diferenciar pelo texto de abertura da fatura.
-  if(t.includes('nubank.com.br')||t.includes('nu pagamentos s.a')){
+  // Algumas faturas PJ/antigas do Nubank (geradas via JasperReports) não
+  // imprimem nem "nubank.com.br" nem "nu pagamentos s.a" em lugar nenhum —
+  // só "O Nubank declara..." (nota padrão de quitação) e "Esta é a sua
+  // fatura de..." no resumo. Sem esses dois, essa fatura inteira caía no
+  // parser errado (ex.: "próxima fatura" aparece no resumo e desviava pro
+  // formato genérico "prox_fatura").
+  if(t.includes('nubank.com.br')||t.includes('nu pagamentos s.a')
+     ||t.includes('o nubank declara')||t.includes('esta é a sua fatura')||t.includes('esta e a sua fatura')){
     if(t.includes('esta é a sua fatura')||t.includes('esta e a sua fatura')
        ||(t.includes('transações')&&t.includes('pagamento mínimo')))return'nubank_fatura';
     return'nubank_extrato';
