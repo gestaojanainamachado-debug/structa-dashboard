@@ -10963,6 +10963,7 @@ const BANK_NAMES={
   coop_extrato:   'Cooperativa – Extrato Conta Corrente',
   cef_app:        'Caixa – Extrato por Período (App)',
   prox_fatura:    'Cartão – Demonstrativo Próxima Fatura',
+  xp_extrato:     'Banco XP – Conta Digital Extrato',
   nubank_extrato: 'Nubank – Extrato Conta',
   nubank_fatura:  'Nubank – Fatura Cartão',
   generico:       'Formato Genérico',
@@ -11093,6 +11094,11 @@ function detectBank(lines){
   // pois esse PDF também cita "próxima fatura" (ex.: "Saldo previsto próxima
   // fatura") só como informação, não como o formato de exportação do app.
   if(t.includes('caixa')&&(t.includes('cidade/país')||t.includes('cidade/pais')||t.includes('crédito/débito')||t.includes('credito/debito'))&&(t.includes('fatura')||t.includes('lancamentos')))return'cef_fatura';
+  // Conta Digital Banco XP — extrato PF/PJ, "Banco XP S.A | Agência: ... |
+  // Conta: ..." no cabeçalho + "Conta Digital" no título. Precisa vir antes
+  // de prox_fatura porque esse extrato também cita a palavra "fatura" em
+  // lançamentos de pagamento de cartão.
+  if(t.includes('banco xp s.a')&&t.includes('conta digital'))return'xp_extrato';
   if(t.includes('próxima fatura')||t.includes('proxima fatura'))return'prox_fatura';
   if(t.includes('caixa')&&(t.includes('fatura')||t.includes('lancamentos')))return'cef_fatura';
   if(t.includes('esta é a fatura')||t.includes('esta e a fatura'))return'visa_fatura';
@@ -12827,6 +12833,29 @@ function parseMPFatura(lines,allText){
 // PARSER: CARTÃO — DEMONSTRATIVO PRÓXIMA FATURA (app Cartões Caixa)
 // Par de linhas: "DD/MM 1.234,56" seguida da descrição ("APP COLAEDE 03 10" = Parc. 3/10)
 // ═══════════════════════════════════════════════════════════════════════════════
+// ── BANCO XP — CONTA DIGITAL EXTRATO ────────────────────────────────────────
+// Uma linha por lançamento: "DD/MM/AAàs HH:MM:SS Descrição [-]R$ Valor R$ Saldo"
+// (sem espaço entre a data e "às" — igual outros PDFs vistos nesse sistema).
+// Ano com 2 dígitos; assume século 20XX. Sinal vem do "-" antes do 1º R$
+// (valor da transação); o 2º R$ é só o saldo após, ignorado.
+function parseXPExtrato(lines){
+  const txns=[];
+  // Descrição pode vir vazia (ex.: tarifa/IOF sem nome de lançamento) —
+  // por isso (.*?) em vez de (.+?), com um rótulo padrão nesse caso.
+  const re=/^(\d{2})\/(\d{2})\/(\d{2})às\d{2}:\d{2}:\d{2}\s+(.*?)\s*(-)?R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})\s+R\$\s*\d{1,3}(?:\.\d{3})*,\d{2}\s*$/i;
+  for(const l of lines){
+    const text=l.text.trim();
+    const m=text.match(re);
+    if(!m)continue;
+    const date=`${m[1]}/${m[2]}/20${m[3]}`;
+    const desc=m[4].trim()||'Lançamento Conta Digital XP';
+    const amt=convParseBR(m[6]);
+    if(amt===null)continue;
+    const value=m[5]?-Math.abs(amt):Math.abs(amt);
+    txns.push({date,desc,value,cat:classifyTx(desc,value)});
+  }
+  return txns;
+}
 function parseProxFatura(lines,allText){
   const txns=[];
   let year=new Date().getFullYear(),refMonth=null;
@@ -13142,6 +13171,7 @@ async function convProcessPDF(file){
       case'coop_extrato':    txns=parseCoopExtrato(lines);break;
       case'cef_app':         txns=parseCefApp(lines);break;
       case'prox_fatura':     txns=parseProxFatura(lines,allText);break;
+      case'xp_extrato':      txns=parseXPExtrato(lines);break;
       default:               txns=parseGenerico(lines);
     }
 
