@@ -11045,9 +11045,15 @@ function detectBank(lines){
      ||t.includes('dt. balancete')
      ||t.includes('rende facil')||t.includes('rende fácil')
      ||t.includes('ouvidoria bb'))return'bb_extrato';
-  if(t.includes('unicred')&&(t.includes('lançamentos')
+  // "unicred" sozinho não basta: pode ser só o nome do banco de destino de
+  // um Pix/TED/complemento de lançamento (ex.: "... - UNICRED DO BRASIL )"
+  // num extrato de OUTRA cooperativa) — só conta quando aparece numa linha
+  // que não é claramente complemento de transação (termina em ")" ou tem
+  // um CNPJ/documento longo).
+  const unicredReal=lines.some(l=>/unicred/i.test(l.text)&&!/\)\s*$/.test(l.text.trim())&&!/\d{8,}/.test(l.text));
+  if(unicredReal&&t.includes('unicred')&&(t.includes('lançamentos')
      ||t.includes('lancamentos'))&&t.includes('visa'))return'unicred_fatura';
-  if(t.includes('unicred')&&(t.includes('extrato de conta')
+  if(unicredReal&&t.includes('unicred')&&(t.includes('extrato de conta')
      ||t.includes('conta corrente')||t.includes('saldo anterior')))return'unicred_extrato';
   if((t.includes('itaú')||t.includes('itau'))
      &&(t.includes('fatura')||t.includes('estabelecimento')))return'itau_fatura';
