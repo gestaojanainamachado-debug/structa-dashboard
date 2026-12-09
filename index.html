@@ -11058,7 +11058,12 @@ function detectBank(lines){
   // ID da operação Valor Saldo". Precisa vir antes da fatura (ambos citam
   // "mercado pago" no texto). Checagem tolerante a espaço porque esse PDF às
   // vezes não grava espaço real entre palavras (mesmo problema do Itaú).
-  if(/mercado\s*pago/.test(t)&&/extrato\s*de\s*conta/.test(t))return'mp_extrato';
+  // "mercado pago" sozinho não basta: pode ser só o nome da contraparte de um
+  // Pix (ex.: "Pix enviado Mercado Pago Instituicao de Pagamento...") dentro
+  // de um extrato de OUTRA instituição — só conta quando aparece numa linha
+  // que não é claramente uma transação pix/ted/doc.
+  if(lines.some(l=>/mercado\s*pago/i.test(l.text)&&!/\b(pix|ted|doc|transfer[êe]ncia)\b/i.test(l.text))
+     &&/extrato\s*de\s*conta/.test(t))return'mp_extrato';
   // Fatura de cartão Mercado Pago — precisa do segundo termo pra não confundir
   // com um extrato de conta Mercado Pago.
   if(t.includes('mercado pago')&&(t.includes('cartão de crédito')||t.includes('essa é sua fatura')))return'mp_fatura';
