@@ -5952,7 +5952,13 @@ function buildTxCatFilter(){
     +`<option value="__sem_cat__"${semCatSel}>⚠ Sem categoria</option>`;
   html+=og('💰 Receita',[...(S.cats.receita||[])].sort((a,b)=>a.lbl.localeCompare(b.lbl)));
   html+=og('🏥 Custos Profissionais',[...(S.cats.ct||[])].sort((a,b)=>a.lbl.localeCompare(b.lbl)));
-  GRP_ORDER.forEach(nome=>{
+  // Grupos personalizados (ex.: "Dívida de Terceiros") criados no Orçamento não
+  // estão em GRP_ORDER (lista fixa dos grupos padrão) — sem essa união, eles
+  // nunca apareciam nesse filtro, mesmo já aparecendo em Lançamentos/Orçamento
+  // normalmente (mesmo bug já corrigido antes em buildCatGrpOptionsHtml).
+  const existingGrps=[...new Set(['fixas','var'].flatMap(g=>(S.cats[g]||[]).map(c=>c.grpNome).filter(Boolean)))];
+  const allGrps=[...GRP_ORDER.filter(n=>existingGrps.includes(n)),...existingGrps.filter(n=>!GRP_ORDER.includes(n))];
+  allGrps.forEach(nome=>{
     const items=['fixas','var'].flatMap(g=>(S.cats[g]||[]).filter(c=>c.grpNome===nome)).sort((a,b)=>a.lbl.localeCompare(b.lbl));
     html+=og('📁 '+nome,items);
   });
@@ -11026,21 +11032,25 @@ function detectContaNome(bank,allText){
   else if(ccM)nome+=` — CC ${ccM[1]}`;
   return nome;
 }
-// Garante que exista uma conta cadastrada correspondente ao extrato importado —
-// reaproveita se já existe uma com o mesmo nome, senão cria automaticamente.
-// Retorna o id da conta (ou null se não deu pra identificar nada).
+// Tenta achar, entre as contas JÁ CADASTRADAS, a que corresponde ao extrato
+// importado — NUNCA cria uma conta nova automaticamente. Antes criava uma
+// conta nova sempre que o nome detectado (banco + "Ag X / CC Y") saía
+// levemente diferente do import anterior — os dígitos de agência/conta às
+// vezes mudam de leitura de um PDF pro outro (máscara, kerning, formatação),
+// então usar o nome completo pra decidir "é a mesma conta?" criava uma conta
+// duplicada a cada fatura importada. Agora casa primeiro pelo nome completo
+// e, se não achar, só pelo nome do banco (ignorando o sufixo Ag/CC) — se
+// mesmo assim não achar nenhuma, deixa sem conta pré-selecionada (o usuário
+// escolhe manualmente entre as já cadastradas em Contas & Cartões).
 function ensureContaFromImport(bank,allText){
   const nome=detectContaNome(bank,allText);
   if(!nome)return null;
   let conta=S.contas.find(c=>c.nome.toLowerCase()===nome.toLowerCase());
   if(!conta){
-    const tipo=/fatura/.test(bank)?'credito':'corrente';
-    conta={id:'conta_'+Date.now()+'_'+Math.random().toString(36).substr(2,4),nome,tipo};
-    S.contas.push(conta);
-    buildContaSelects();
-    save();
+    const bankName=nome.split(' — ')[0].toLowerCase();
+    conta=S.contas.find(c=>c.nome.toLowerCase().startsWith(bankName));
   }
-  return conta.id;
+  return conta?conta.id:null;
 }
 function detectBank(lines){
   const t=lines.map(l=>l.text).join('\n').toLowerCase();
