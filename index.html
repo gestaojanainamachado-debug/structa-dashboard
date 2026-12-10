@@ -271,6 +271,12 @@ tr:last-child td{border-bottom:none}
 .saldo-inicial-row label{font-size:12px;font-weight:600;color:var(--primary);flex:1}
 .saldo-inicial-row input{width:130px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;text-align:right;background:#fff;outline:none}
 .saldo-inicial-row input:focus{border-color:var(--primary)}
+.saldo-conta-row{display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--s2);border-radius:var(--rad-sm);margin-bottom:6px}
+.saldo-conta-row input[type="text"]{flex:1;padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;background:#fff;outline:none}
+.saldo-conta-row input[type="number"]{width:130px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-family:inherit;font-size:13px;text-align:right;background:#fff;outline:none}
+.saldo-conta-row input:focus{border-color:var(--primary)}
+.saldo-conta-row .del-btn{flex-shrink:0}
+.saldo-iniciais-empty{font-size:11px;color:var(--muted);font-style:italic;padding:4px 2px}
 
 /* REC ITEMS */
 .rec{display:flex;gap:8px;padding:9px 12px;border-radius:var(--rad-sm);margin-bottom:7px;font-size:12px;line-height:1.5}
@@ -1864,9 +1870,12 @@ td.td-act{display:flex;gap:3px;align-items:center;justify-content:flex-end}
 
   <!-- Timeline -->
   <div class="card">
-    <div class="saldo-inicial-row">
-      <label>💰 Saldo inicial da conta (dia 1)</label>
-      <input type="number" id="saldo-inicial" min="0" placeholder="0" step="0.01" oninput="S.saldoInicial=+this.value||0;renderFluxoPgto();save()">
+    <div id="saldo-iniciais-wrap" style="margin-bottom:12px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+        <label style="font-size:12px;font-weight:600;color:var(--primary)">💰 Saldo inicial das contas (dia 1)</label>
+        <button class="btn btn-o btn-sm" onclick="addSaldoConta()" title="Adicionar outra conta bancária">＋ Conta</button>
+      </div>
+      <div id="saldo-iniciais-list"></div>
     </div>
     <div id="fp-verdict" style="display:none;margin-bottom:12px;padding:10px 14px;border-radius:8px;font-size:13px;font-weight:600"></div>
     <div class="tl-header">
@@ -3780,7 +3789,7 @@ function freshSeguros(){
 }
 function freshState(){
   return{
-    name:'',rendaOrc:0,rendaReal:0,saldoInicial:0,monthlyBudgets:{},
+    name:'',rendaOrc:0,rendaReal:0,saldoInicial:0,saldoIniciais:{},monthlyBudgets:{},
     cats:{
       receita:DEFS.receita.map(c=>({...c,orc:0,real:0})),
       ct:    DEFS.ct.map(c=>({...c,orc:0,real:0})),
@@ -4876,6 +4885,18 @@ function bootApp(){
   if(!S.diagnostico.perfilCampos)S.diagnostico.perfilCampos={};
   if(!S.diagnostico.passos)S.diagnostico.passos=[];
   if(!S.monthlyBudgets)S.monthlyBudgets={};
+  // Saldo inicial do Fluxo de Pgto era um valor ÚNICO global (compartilhado
+  // por TODOS os meses) — mudar o saldo vendo um mês mudava o saldo de todos
+  // os outros também. Agora é por mês E por conta bancária (ver
+  // getSaldoIniciais/addSaldoConta). Migra o valor antigo (se houver) pro mês
+  // atual, como uma única "Conta" — os outros meses começam do zero, a pessoa
+  // preenche cada um à medida que for usando.
+  if(!S.saldoIniciais)S.saldoIniciais={};
+  if(S.saldoInicial){
+    const curKey=pgtoMonthKey(new Date().getFullYear(),new Date().getMonth());
+    if(!S.saldoIniciais[curKey])S.saldoIniciais[curKey]=[{id:'sc_'+Date.now(),nome:'Conta',valor:S.saldoInicial}];
+    S.saldoInicial=0;
+  }
   if(!S.merchants)S.merchants={};
   if(!S.merchantNames)S.merchantNames={};
   if(!S.calcInputs)S.calcInputs={};
@@ -4902,7 +4923,6 @@ function bootApp(){
   if(irF)irF.value=S.irPago?.fonte||0;
   if(irC)irC.value=S.irPago?.carneLeao||0;
   if(irO)irO.value=S.irPago?.outros||0;
-  const si=document.getElementById('saldo-inicial');if(si)si.value=S.saldoInicial||'';
   // Restaura e passa a salvar os campos das calculadoras (IR/PGBL, Aposentadoria, Simulador)
   initCalcPanelsPersistence();
   // Aplicar permissões
@@ -6579,11 +6599,52 @@ function changeMonth(delta){
   renderFluxoPgto();
 }
 
+// ── SALDO INICIAL POR CONTA (Fluxo de Pgto) ─────────────────────────────────
+// Uma lista de contas bancárias (nome + valor) POR MÊS — editar/adicionar
+// uma conta no mês em exibição nunca muda o saldo inicial de outro mês.
+function getSaldoIniciais(y,m){
+  const key=pgtoMonthKey(y,m);
+  if(!S.saldoIniciais)S.saldoIniciais={};
+  if(!S.saldoIniciais[key])S.saldoIniciais[key]=[];
+  return S.saldoIniciais[key];
+}
+function sumSaldoIniciais(y,m){
+  return getSaldoIniciais(y,m).reduce((s,c)=>s+(c.valor||0),0);
+}
+function addSaldoConta(){
+  getSaldoIniciais(pgtoYear,pgtoMonth).push({id:'sc_'+Date.now(),nome:'',valor:0});
+  renderSaldoIniciais();renderFluxoPgto();save();
+}
+function removeSaldoConta(id){
+  const list=getSaldoIniciais(pgtoYear,pgtoMonth);
+  S.saldoIniciais[pgtoMonthKey(pgtoYear,pgtoMonth)]=list.filter(c=>c.id!==id);
+  renderSaldoIniciais();renderFluxoPgto();save();
+}
+function updateSaldoContaNome(id,val){
+  const c=getSaldoIniciais(pgtoYear,pgtoMonth).find(x=>x.id===id);
+  if(c){c.nome=val;save();}
+}
+function updateSaldoContaValor(id,val){
+  const c=getSaldoIniciais(pgtoYear,pgtoMonth).find(x=>x.id===id);
+  if(c){c.valor=+val||0;renderFluxoPgto();save();}
+}
+function renderSaldoIniciais(){
+  const el=document.getElementById('saldo-iniciais-list');if(!el)return;
+  const list=getSaldoIniciais(pgtoYear,pgtoMonth);
+  if(!list.length){el.innerHTML='<div class="saldo-iniciais-empty">Nenhuma conta ainda — clique em "＋ Conta" pra adicionar o saldo de cada conta bancária no dia 1 deste mês.</div>';return;}
+  el.innerHTML=list.map(c=>`<div class="saldo-conta-row">
+    <input type="text" placeholder="Nome da conta (ex: Santander, Itaú...)" value="${esc(c.nome||'')}" onchange="updateSaldoContaNome('${c.id}',this.value)">
+    <input type="number" step="0.01" placeholder="0,00" value="${c.valor||''}" oninput="updateSaldoContaValor('${c.id}',this.value)">
+    <button class="del-btn" onclick="removeSaldoConta('${c.id}')" title="Remover conta">×</button>
+  </div>`).join('');
+}
 function renderFluxoPgto(){
   const y=pgtoYear,m=pgtoMonth;
   const lbl=MESES_PT[m].slice(0,3)+'/'+String(y).slice(2);
   setText('month-label',lbl);
   renderCardsBar();
+  renderSaldoIniciais();
+  const saldoInicialTotal=sumSaldoIniciais(y,m);
 
   // Build events list
   const events=[];
@@ -6617,7 +6678,7 @@ function renderFluxoPgto(){
   const totEnt=events.filter(e=>e.tipo==='entrada').reduce((s,e)=>s+e.valor,0);
   const totSai=events.filter(e=>e.tipo==='saida'&&!e.isCard).reduce((s,e)=>s+e.valor,0);
   const totCards=events.filter(e=>e.isCard).reduce((s,e)=>s+e.valor,0);
-  const saldoFinal=(S.saldoInicial||0)+totEnt-totSai-totCards;
+  const saldoFinal=saldoInicialTotal+totEnt-totSai-totCards;
 
   setText('fp-ent',fmt(totEnt));setText('fp-sai',fmt(totSai));
   setText('fp-cards',fmt(totCards));
@@ -6632,7 +6693,7 @@ function renderFluxoPgto(){
     if(verdictEl)verdictEl.style.display='none';
     return;
   }
-  let saldoCurr=S.saldoInicial||0;
+  let saldoCurr=saldoInicialTotal;
   let minSaldo=saldoCurr,minDia=null;
   // Calcula o saldo acumulado na ordem cronológica (sempre) e guarda em cada
   // evento — depois a lista é reordenada só pra EXIBIÇÃO, sem recalcular nada.
