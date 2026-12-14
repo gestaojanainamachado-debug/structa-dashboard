@@ -3693,6 +3693,20 @@ async function sbSync(opts = {}){
           throw new Error('Gravação recusada pelo Supabase (verifique a permissão RLS de UPDATE).');
         }
       } else {
+        // Antes de criar uma linha nova na nuvem pra esse slug, verifica se já
+        // existe outro cliente com o MESMO NOME. Isso pega o caso de uma aba
+        // antiga/esquecida (com o localStorage de um slug que já foi excluído
+        // depois de duas cópias do mesmo cliente serem unificadas) — só o
+        // fato de essa aba ainda estar aberta em algum aparelho fazia esse
+        // sync automático recriar o cliente duplicado sozinho, sem ninguém
+        // mexer em nada (era exatamente o "fica duplicando" de novo).
+        const dupName=(snapshot.name||'').trim();
+        if(dupName){
+          const{data:dupRows}=await _sb.from('client_data').select('slug').neq('slug',slug).filter('data->>name','ilike',dupName);
+          if(dupRows&&dupRows.length){
+            throw new Error(`Já existe outro cliente chamado "${dupName}" (slug: ${dupRows.map(r=>r.slug).join(', ')}). Esse workspace não foi recriado na nuvem pra não duplicar — feche esta aba e use o link do cliente já existente.`);
+          }
+        }
         const payload = { slug, data: snapshot, updated_at: now };
         // Workspace novo: o criador (consultor ou master) vira o dono.
         if(_sbUser && isConsultor()) payload.advisor_id = _sbUser.id;
