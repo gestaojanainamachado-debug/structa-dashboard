@@ -8309,7 +8309,7 @@ function csRenderFilteredList(){
         <button class="cs-btn-sm cs-btn-admin" onclick="csOpenAdmin('${c.slug}')">Consultor</button>
         ${isConsultor()?`<button class="cs-btn-sm" style="background:#e8f4ec;color:#2a7a3b;border:none;cursor:pointer" onclick="sbSendInvite('${c.slug}')">📧 Convidar</button>`:''}
         <button class="cs-btn-sm cs-btn-export" onclick="csExport('${c.slug}')">⬇ JSON</button>
-        <select class="cs-btn-sm" style="cursor:pointer" title="Mudar categoria do cliente" onchange="csSetStatus('${c.slug}',this.value)">
+        <select class="cs-btn-sm" style="cursor:pointer;background:var(--s2);color:var(--primary);border:1px solid var(--border)" title="Mudar categoria do cliente" onchange="csSetStatus('${c.slug}',this.value)">
           ${STATUS_GRPS.map(([v,lbl])=>`<option value="${v}" ${v===status?'selected':''}>${lbl.replace(/^\S+\s/,'')}</option>`).join('')}
         </select>
         <button class="cs-btn-sm cs-btn-del" onclick="csDelete('${c.slug}')">✕</button>
