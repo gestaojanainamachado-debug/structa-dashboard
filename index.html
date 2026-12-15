@@ -461,6 +461,8 @@ canvas{max-width:100%}
 .cs-sub{font-size:13px;color:var(--muted);margin-bottom:28px}
 .cs-empty{color:var(--muted);font-size:13px;margin-bottom:16px}
 .cs-list{width:100%;max-width:500px;display:flex;flex-direction:column;gap:8px;margin-bottom:20px}
+.cs-grp-hdr{font-size:12px;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:.05em;margin:14px 0 2px;opacity:.75}
+.cs-grp-hdr:first-child{margin-top:0}
 .cs-item{display:flex;align-items:center;gap:10px;padding:12px 16px;background:#fff;border-radius:10px;border:1px solid var(--border)}
 .cs-item-name{font-weight:600;color:var(--text);flex:1;font-size:14px}
 .cs-item-actions{display:flex;gap:6px}
@@ -3803,7 +3805,7 @@ function freshSeguros(){
 }
 function freshState(){
   return{
-    name:'',rendaOrc:0,rendaReal:0,saldoInicial:0,saldoIniciais:{},monthlyBudgets:{},
+    name:'',status:'ativo',rendaOrc:0,rendaReal:0,saldoInicial:0,saldoIniciais:{},monthlyBudgets:{},
     cats:{
       receita:DEFS.receita.map(c=>({...c,orc:0,real:0})),
       ct:    DEFS.ct.map(c=>({...c,orc:0,real:0})),
@@ -8239,7 +8241,7 @@ function csAllClients(){
     const k=localStorage.key(i);
     if(k&&k.startsWith('structa_v4_')&&!k.endsWith('_ts')){
       const slug=k.replace('structa_v4_','');
-      try{const d=JSON.parse(localStorage.getItem(k));clients.push({slug,name:d.name||slug});}catch(_){clients.push({slug,name:slug});}
+      try{const d=JSON.parse(localStorage.getItem(k));clients.push({slug,name:d.name||slug,status:d.status||'ativo'});}catch(_){clients.push({slug,name:slug,status:'ativo'});}
     }
   }
   return clients.sort((a,b)=>a.name.localeCompare(b.name));
@@ -8269,7 +8271,7 @@ async function renderClientScreen(){
   let advisorNameById={};
   if(_sb && _sbUser && isConsultor()){
     const {data}=await _sb.from('client_data').select('slug,data,advisor_id');
-    if(data) sbClients=data.filter(c=>!c.slug.endsWith('_ts')).map(c=>({slug:c.slug,name:c.data?.name||c.slug.replace(/_/g,' '),advisorId:c.advisor_id}));
+    if(data) sbClients=data.filter(c=>!c.slug.endsWith('_ts')).map(c=>({slug:c.slug,name:c.data?.name||c.slug.replace(/_/g,' '),advisorId:c.advisor_id,status:c.data?.status||'ativo'}));
     if(isMaster()){
       try{
         const {data:advs}=await _sb.from('profiles').select('id,email,nome').eq('role','advisor');
@@ -8310,7 +8312,8 @@ function csRenderFilteredList(){
   const q=(document.getElementById('cs-search')?.value||'').trim().toLowerCase();
   const filtered=q?allClients.filter(c=>(c.name||c.slug||'').toLowerCase().includes(q)):allClients;
   if(!filtered.length){el.innerHTML='<div class="cs-empty">Nenhum cliente encontrado para "'+esc(q)+'".</div>';updateBackupStatus();return;}
-  el.innerHTML=filtered.map(c=>{
+  const STATUS_GRPS=[['ativo','✅ Ativos'],['analise','🔎 Em análise'],['inativo','⏸️ Inativos']];
+  const cardHtml=c=>{
     // advisor_id vem preenchido com o id do próprio master pra cliente que
     // ele mesmo cadastrou (não repassado a um consultor) — sem checar isso,
     // caía no fallback "—" porque advisorNameById só tem perfis role='advisor'.
@@ -8318,6 +8321,7 @@ function csRenderFilteredList(){
     const consultorTag=isMaster()&&!isOwnedByMaster
       ?`<div style="font-size:10px;color:var(--muted);margin-top:2px">Consultor: ${esc(advisorNameById[c.advisorId]||'—')}</div>`
       :(isMaster()?`<div style="font-size:10px;color:var(--muted);margin-top:2px">Consultor: você (master)</div>`:'');
+    const status=c.status||'ativo';
     return `
     <div class="cs-item">
       <div class="cs-item-name">${c.name||c.slug}${consultorTag}</div>
@@ -8326,10 +8330,37 @@ function csRenderFilteredList(){
         <button class="cs-btn-sm cs-btn-admin" onclick="csOpenAdmin('${c.slug}')">Consultor</button>
         ${isConsultor()?`<button class="cs-btn-sm" style="background:#e8f4ec;color:#2a7a3b;border:none;cursor:pointer" onclick="sbSendInvite('${c.slug}')">📧 Convidar</button>`:''}
         <button class="cs-btn-sm cs-btn-export" onclick="csExport('${c.slug}')">⬇ JSON</button>
+        <select class="cs-btn-sm" style="cursor:pointer" title="Mudar categoria do cliente" onchange="csSetStatus('${c.slug}',this.value)">
+          ${STATUS_GRPS.map(([v,lbl])=>`<option value="${v}" ${v===status?'selected':''}>${lbl.replace(/^\S+\s/,'')}</option>`).join('')}
+        </select>
         <button class="cs-btn-sm cs-btn-del" onclick="csDelete('${c.slug}')">✕</button>
       </div>
-    </div>`;}).join('');
+    </div>`;};
+  el.innerHTML=STATUS_GRPS.map(([v,lbl])=>{
+    const group=filtered.filter(c=>(c.status||'ativo')===v);
+    if(!group.length)return'';
+    return `<div class="cs-grp-hdr">${lbl} <span style="font-weight:400;opacity:.6">(${group.length})</span></div>`+group.map(cardHtml).join('');
+  }).join('');
   updateBackupStatus();
+}
+async function csSetStatus(slug,status){
+  const key='structa_v4_'+slug;
+  const localRaw=localStorage.getItem(key);
+  if(localRaw){
+    try{const d=JSON.parse(localRaw);d.status=status;localStorage.setItem(key,JSON.stringify(d));}catch(_){}
+  }
+  if(_sb && _sbUser && isConsultor()){
+    try{
+      const{data}=await _sb.from('client_data').select('data').eq('slug',slug).maybeSingle();
+      if(data&&data.data){
+        const newData={...data.data,status};
+        await _sb.from('client_data').update({data:newData}).eq('slug',slug);
+      }
+    }catch(_){}
+  }
+  const cached=(_csClientsCache||[]).find(c=>c.slug===slug);
+  if(cached)cached.status=status;
+  csRenderFilteredList();
 }
 // Evita o problema de "cliente duplicado" (mesmo cliente com dois workspaces/
 // slugs diferentes) detectando ANTES de criar se já existe alguém com esse
